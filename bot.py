@@ -1,4 +1,6 @@
 import logging
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
 import gspread
 from google.oauth2.service_account import Credentials
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -15,9 +17,30 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Configuración
-TOKEN = "8546097125:AAHX0RVGaA5yDq7QuOqIl87MvJg7SftD6i4"
+TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8546097125:AAHX0RVGaA5yDq7QuOqIl87MvJg7SftD6i4")
 SHEET_URL = "https://docs.google.com/spreadsheets/d/10NqJuuQtLyoF7qMSb6v8bLPTHclJFRMy4dd2hkMAZI8/edit?usp=sharing"
-CREDENTIALS_FILE = "/home/ubuntu/credentials.json"
+GOOGLE_CREDENTIALS_JSON = os.environ.get("GOOGLE_CREDENTIALS_JSON")
+
+# Guardar las credenciales de Google en un archivo temporal si se proporcionan como JSON
+if GOOGLE_CREDENTIALS_JSON:
+    with open("credentials.json", "w") as f:
+        f.write(GOOGLE_CREDENTIALS_JSON)
+    CREDENTIALS_FILE = "credentials.json"
+else:
+    CREDENTIALS_FILE = "/home/ubuntu/credentials.json" # Fallback para desarrollo local
+
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/html")
+        self.end_headers()
+        self.wfile.write(bytes("<html><head><title>Bot Health Check</title></head><body><p>Bot is alive!</p></body></html>", "utf-8"))
+
+def run_health_check_server():
+    server_address = ("0.0.0.0", int(os.environ.get("PORT", 8080)))
+    httpd = HTTPServer(server_address, HealthCheckHandler)
+    logger.info(f"Health check server running on port {server_address[1]}")
+    httpd.serve_forever()
 
 class GrowthPartnerBot:
     def __init__(self):
@@ -188,6 +211,10 @@ class GrowthPartnerBot:
             await application.bot.send_message(self.user_chat_id, "📅 **REPORTE SEMANAL**\n\n¡Has tenido una gran semana! Revisa tu Google Sheet para ver el detalle de tus cierres. 🚀")
 
 if __name__ == '__main__':
+    # Iniciar el servidor de health check en un hilo separado
+    health_thread = threading.Thread(target=run_health_check_server)
+    health_thread.start()
+
     bot_logic = GrowthPartnerBot()
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", bot_logic.start))
